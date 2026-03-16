@@ -3,6 +3,7 @@ importScripts('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest');
 const MODEL_PATH = `yolov5n_web_model/model.json`;
 const LABELS_PATH = `yolov5n_web_model/labels.json`;
 const INPUT_MODEL_DIMENSIONS = 640;
+const CLASS_THRESHOLD = 0.4;
 
 let _labels = [];
 let _model = null;
@@ -86,6 +87,42 @@ async function runInference(inputTensor) {
     }
 }
 
+//função para processar as predições e enviar os resultados de volta para o thread principal
+function* processPrediction(inferenceResults, imageWidth, imageHeight) {
+    const { boxes, scores, classes } = inferenceResults;
+
+    const predictions = [];
+
+    for (let i = 0; i < scores.length; i++) {
+        if (scores[i] < CLASS_THRESHOLD) continue;
+
+        const label = _labels[classes[i]];
+        if (label !== 'kite') continue;
+
+        let [x1, y1, x2, y2] = boxes.slice(i * 4, (i + 1) * 4);
+        x1 *= imageWidth;
+        y1 *= imageHeight;
+        x2 *= imageWidth;
+        y2 *= imageHeight;
+
+        const boxWidth = x2 - x1;
+        const boxHeight = y2 - y1;
+        const centerX = x1 + boxWidth / 2;
+        const centerY = y1 + boxHeight / 2;
+
+        yield {
+            x: centerX,
+            y: centerY,
+            score: (scores[i] * 100).toFixed(2)
+        };
+    }
+
+    // postMessage({
+    //     type: 'prediction',
+    //     predictions
+    // });
+}
+
 // Inicializa o modelo ao carregar o worker
 loadModelAndLabels();
 
@@ -102,15 +139,14 @@ self.onmessage = async ({ data }) => {
 
     const inferenceResults = await runInference(input);
 
-    debugger;
-    postMessage({
-        type: 'prediction',
-        x: 400,
-        y: 400,
-        score: 0
-    });
-
-
+    //processar a precição
+    for (const prediction of processPrediction(inferenceResults, width, height)) {
+        //debugger;
+        postMessage({
+            type: 'prediction',
+            ...prediction
+        });
+    }
 };
 
 console.log('🧠 YOLOv5n Web Worker initialized');
