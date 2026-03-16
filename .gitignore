@@ -1,0 +1,4 @@
+node_modules*
+.terraform
+*.js.map
+.DS_Store
